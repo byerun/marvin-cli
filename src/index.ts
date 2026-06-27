@@ -61,6 +61,10 @@ const cmdArgs = parse(Deno.args, {
     "file",
     "api-token",
     "full-access-token",
+    "sync-server",
+    "sync-database",
+    "sync-user",
+    "sync-password",
     "output",
     "filter", // Supply an advanced filter
   ],
@@ -108,11 +112,14 @@ for (const key in cmdOpt) {
 
 setOptions(knownOpt);
 
+// Commands that require the desktop app's local API server. Note "backup" is
+// deliberately NOT listed: it talks directly to the CouchDB sync database, not
+// the desktop or public API, so it works regardless of target and must not be
+// forced to "desktop" or rejected under --public.
 const desktopOnly = [
   "run",
   "quickAdd",
   "list",
-  "backup",
   "restore",
   "quit",
 ];
@@ -165,6 +172,7 @@ COMMANDS:
     get      - Read an arbitrary document from your database
     today    - List Tasks and Projects that are scheduled today
     tracking - Get the currently tracked task
+    backup   - Back up your entire account to a JSON file
     update   - Update a Task, Project, or other
     delete   - Delete a Task, Project, or other
     help     - Help about any command
@@ -173,8 +181,7 @@ DESKTOP COMMANDS:
     run      - Start the desktop app
     quickAdd - Open desktop quick add
     list     - List Tasks/Projects, optionally filtered
-    backup   - Trigger backups
-    restore  - Restore backups
+    restore  - Restore backups (not yet implemented)
     quit     - Shut down the app
 `.trim());
 }

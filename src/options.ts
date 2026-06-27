@@ -60,6 +60,10 @@ export function setOptions(cmdOpt: Options) {
     publicHost: "serv.amazingmarvin.com",
     apiToken: null,
     fullAccessToken: null,
+    syncServer: null,
+    syncDatabase: null,
+    syncUser: null,
+    syncPassword: null,
     target: "default",
     json: false,
     quiet: false,
@@ -96,6 +100,26 @@ export function setOptions(cmdOpt: Options) {
       opt.fullAccessToken = savedFullAccessToken;
     }
 
+    const savedSyncServer = getSavedVal("syncServer");
+    if (typeof savedSyncServer === "string") {
+      opt.syncServer = savedSyncServer;
+    }
+
+    const savedSyncDatabase = getSavedVal("syncDatabase");
+    if (typeof savedSyncDatabase === "string") {
+      opt.syncDatabase = savedSyncDatabase;
+    }
+
+    const savedSyncUser = getSavedVal("syncUser");
+    if (typeof savedSyncUser === "string") {
+      opt.syncUser = savedSyncUser;
+    }
+
+    const savedSyncPassword = getSavedVal("syncPassword");
+    if (typeof savedSyncPassword === "string") {
+      opt.syncPassword = savedSyncPassword;
+    }
+
     const savedTarget = getSavedVal("target");
     if (savedTarget === "desktop" || savedTarget === "public" || savedTarget === "default") {
       opt.target = savedTarget;
@@ -123,6 +147,22 @@ export function setOptions(cmdOpt: Options) {
 
   if (typeof cmdOpt["full-access-token"] === "string") {
     opt.fullAccessToken = cmdOpt["full-access-token"];
+  }
+
+  if (typeof cmdOpt["sync-server"] === "string") {
+    opt.syncServer = cmdOpt["sync-server"];
+  }
+
+  if (typeof cmdOpt["sync-database"] === "string") {
+    opt.syncDatabase = cmdOpt["sync-database"];
+  }
+
+  if (typeof cmdOpt["sync-user"] === "string") {
+    opt.syncUser = cmdOpt["sync-user"];
+  }
+
+  if (typeof cmdOpt["sync-password"] === "string") {
+    opt.syncPassword = cmdOpt["sync-password"];
   }
 
   if (cmdOpt.desktop) {

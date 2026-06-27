@@ -7,7 +7,6 @@
 * Finish help command
 * Implement run command
 * Implement quickAdd command
-* Implement backup command
 * Implement restore command
 * Implement quit command
 * Go through help text

@@ -10,6 +10,10 @@ const whitelist = [
   "publicHost",
   "apiToken",
   "fullAccessToken",
+  "syncServer",
+  "syncDatabase",
+  "syncUser",
+  "syncPassword",
   "target",
   "quiet",
 ];
@@ -32,6 +36,10 @@ export default async function config(params: Params, cmdOpt: Options) {
       publicHost,
       apiToken,
       fullAccessToken,
+      syncServer,
+      syncDatabase,
+      syncUser,
+      syncPassword,
       target,
       quiet,
     } = options;
@@ -42,10 +50,27 @@ export default async function config(params: Params, cmdOpt: Options) {
     if (!fullAccessToken) {
       fullAccessToken = "";
     }
+    if (!syncServer) {
+      syncServer = "";
+    }
+    if (!syncDatabase) {
+      syncDatabase = "";
+    }
+    if (!syncUser) {
+      syncUser = "";
+    }
+    if (!syncPassword) {
+      syncPassword = "";
+    }
 
     if (!cmdOpt["with-secrets"]) {
       apiToken = apiToken.replace(/.{20}$/, "...");
       fullAccessToken = fullAccessToken.replace(/.{20}$/, "...");
+      // Fully redact syncPassword rather than reusing the tokens' "elide last
+      // 20 chars" rule above: that rule keeps a prefix (and would reveal the
+      // whole value for a password shorter than 20 chars), which isn't safe
+      // for a password.
+      syncPassword = syncPassword ? "..." : "";
     }
 
     if (cmdOpt.json) {
@@ -56,6 +81,10 @@ export default async function config(params: Params, cmdOpt: Options) {
         publicHost,
         apiToken,
         fullAccessToken,
+        syncServer,
+        syncDatabase,
+        syncUser,
+        syncPassword,
         target,
         quiet,
       }, null, 2));
@@ -66,6 +95,10 @@ export default async function config(params: Params, cmdOpt: Options) {
       console.log(`publicHost: ${publicHost}`);
       console.log(`apiToken: ${apiToken}`);
       console.log(`fullAccessToken: ${fullAccessToken}`);
+      console.log(`syncServer: ${syncServer}`);
+      console.log(`syncDatabase: ${syncDatabase}`);
+      console.log(`syncUser: ${syncUser}`);
+      console.log(`syncPassword: ${syncPassword}`);
       console.log(`target: ${target}`);
       console.log(`quiet: ${quiet}`);
     }
@@ -155,6 +188,21 @@ PROPERTIES:
         if you try to use an endpoint that requires a fullAccessToken unless
         you supply it with the --full-access-token option with each run, or
         here once.
+
+    marvin config syncServer <url>
+    marvin config syncDatabase <name>
+    marvin config syncUser <user>
+    marvin config syncPassword <password>
+        Credentials for direct access to your Marvin CouchDB/Cloudant sync
+        database. These are used by the "backup" command (and, eventually,
+        "restore"), which read/write your data directly rather than through the
+        public API. Find these values in the API strategy settings or at
+        https://app.amazingmarvin.com/?api (look for syncServer,
+        syncDatabase, syncUser, and syncPassword).
+
+        These are stored in your config dir alongside the other settings.
+        syncPassword is a secret and is elided from "marvin config" output
+        unless you pass --with-secrets.
 
     marvin config target desktop|public|default Set "target" to "desktop" to
         tell marvin-cli to only connect to the

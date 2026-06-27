@@ -1,3 +1,7 @@
+# Unreleased
+* Added "backup" command (full-account export via the CouchDB sync database)
+* Added syncServer/syncDatabase/syncUser/syncPassword config keys
+
 # 0.5.1 (2023-03-24)
 * Fixed default marvin-cli.json location on linux
 * Updated deno and dependencies
