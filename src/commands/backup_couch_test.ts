@@ -1,5 +1,14 @@
-import { assertEquals } from "https://deno.land/std@0.184.0/testing/asserts.ts";
-import { type CouchDoc, fetchAllDocs, uuidOf } from "./backup_couch.ts";
+import {
+  assertEquals,
+  assertRejects,
+} from "https://deno.land/std@0.184.0/testing/asserts.ts";
+import {
+  type CouchDoc,
+  fetchAllDocs,
+  MAX_ATTEMPTS,
+  RETRY_MAX_MS,
+  uuidOf,
+} from "./backup_couch.ts";
 
 // Replace globalThis.fetch with `impl` for the duration of `fn`, restoring it
 // afterward.
@@ -96,4 +105,70 @@ Deno.test("uuidOf: groups occurrence ids by trailing uuid", () => {
     ["2026-01-01_abc", "2026-01-02_abc", "plain"].map(uuidOf),
   );
   assertEquals(groups.size, 2);
+});
+
+// Cloudant's rate-limit answer, optionally with Retry-After.
+function rateLimited(retryAfter?: string): Response {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (retryAfter !== undefined) headers["Retry-After"] = retryAfter;
+  return new Response(
+    JSON.stringify({
+      error: "too_many_requests",
+      reason: "You`ve exceeded your rate limit allowance. Please try again later.",
+    }),
+    { status: 429, headers },
+  );
+}
+
+// Answers 429 `times` times, then serves the store normally.
+function limitedThen(times: number, store: CouchDoc[], retryAfter?: string) {
+  const serve = couchServer(store);
+  let calls = 0;
+  return (url: string) => (++calls <= times ? rateLimited(retryAfter) : serve(url));
+}
+
+function recordingSleep(): { waits: number[]; sleep: (ms: number) => Promise<void> } {
+  const waits: number[] = [];
+  return { waits, sleep: (ms) => (waits.push(ms), Promise.resolve()) };
+}
+
+Deno.test("fetchAllDocs: retries a 429 with doubling backoff", async () => {
+  const store: CouchDoc[] = [{ _id: "a", _rev: "1-a", db: "Tasks" }];
+  const { waits, sleep } = recordingSleep();
+  await withFetch(limitedThen(2, store), async () => {
+    const { docs } = await fetchAllDocs("http://h/db", "Basic x", 1000, sleep);
+    assertEquals(docs.map((d) => d._id), ["a"]);
+  });
+  assertEquals(waits, [2000, 4000]);
+});
+
+Deno.test("fetchAllDocs: waits as long as Retry-After says, up to the cap", async () => {
+  const store: CouchDoc[] = [{ _id: "a", _rev: "1-a" }];
+  for (const [header, expected] of [["7", 7000], ["600", RETRY_MAX_MS], ["soon", 2000]] as const) {
+    const { waits, sleep } = recordingSleep();
+    await withFetch(limitedThen(1, store, header), async () => {
+      await fetchAllDocs("http://h/db", "Basic x", 1000, sleep);
+    });
+    assertEquals(waits, [expected], header);
+  }
+});
+
+Deno.test("fetchAllDocs: gives up after MAX_ATTEMPTS and reports the 429", async () => {
+  const { waits, sleep } = recordingSleep();
+  await withFetch(() => rateLimited(), async () => {
+    await assertRejects(
+      () => fetchAllDocs("http://h/db", "Basic x", 1000, sleep),
+      Error,
+      "[429]",
+    );
+  });
+  assertEquals(waits.length, MAX_ATTEMPTS - 1);
+});
+
+Deno.test("fetchAllDocs: other errors aren't retried", async () => {
+  const { waits, sleep } = recordingSleep();
+  await withFetch(() => new Response("nope", { status: 401 }), async () => {
+    await assertRejects(() => fetchAllDocs("http://h/db", "Basic x", 1000, sleep), Error, "[401]");
+  });
+  assertEquals(waits, []);
 });

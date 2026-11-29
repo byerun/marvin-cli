@@ -1,6 +1,7 @@
 # Unreleased
 * Added "backup" command (full-account export via the CouchDB sync database)
 * Added syncServer/syncDatabase/syncUser/syncPassword config keys
+* "backup" retries when the sync database is rate limited (429), waiting as Retry-After says or with doubling backoff, up to 5 tries
 
 # 0.5.1 (2023-03-24)
 * Fixed default marvin-cli.json location on linux

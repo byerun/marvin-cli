@@ -13,6 +13,58 @@ export const BATCH_SIZE = 1000;
 // instead of waiting forever.
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+// Cloudant, which hosts Marvin's sync database, limits requests per second
+// across the whole account and answers 429 when that's used up, even for a
+// single request. The limit is shared, so a busy second can refuse a backup
+// that makes only a few requests. A short wait almost always clears it: try a
+// page up to MAX_ATTEMPTS times, waiting as long as Retry-After says or else
+// doubling from RETRY_BASE_MS, never longer than RETRY_MAX_MS.
+export const MAX_ATTEMPTS = 5;
+export const RETRY_BASE_MS = 2_000;
+export const RETRY_MAX_MS = 30_000;
+
+export type Sleep = (ms: number) => Promise<void>;
+const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function retryDelayMs(res: Response, attempt: number): number {
+  // Retry-After can also be an HTTP date; anything but a positive number of
+  // seconds falls back to the backoff.
+  const seconds = Number(res.headers.get("Retry-After"));
+  const ms = Number.isFinite(seconds) && seconds > 0
+    ? seconds * 1000
+    : RETRY_BASE_MS * 2 ** (attempt - 1);
+  return Math.min(ms, RETRY_MAX_MS);
+}
+
+// One page request, retried while Cloudant says 429.
+async function fetchPage(url: string, authHeader: string, sleep: Sleep): Promise<Response> {
+  for (let attempt = 1;; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: "GET",
+        headers: { "Authorization": authHeader },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "TimeoutError") {
+        throw new Error(`request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
+      }
+      throw err;
+    }
+    if (res.status !== 429 || attempt >= MAX_ATTEMPTS) {
+      return res;
+    }
+    await res.body?.cancel();
+    const delay = retryDelayMs(res, attempt);
+    console.error(
+      `Rate limited by the sync database (429); retrying in ${delay / 1000}s ` +
+        `(attempt ${attempt + 1} of ${MAX_ATTEMPTS})`,
+    );
+    await sleep(delay);
+  }
+}
+
 // Page through _all_docs?include_docs=true&conflicts=true, returning every
 // document (design documents excluded, since they are CouchDB internals rather
 // than Marvin data and aren't part of Marvin's own backup format).
@@ -26,12 +78,13 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 // GUI doesn't emit). The `_id`s of conflicted records are returned so the
 // caller can warn about them.
 //
-// `batchSize` is injectable so tests can exercise pagination without thousands
-// of fixtures.
+// `batchSize` and `sleep` are injectable so tests can exercise pagination
+// without thousands of fixtures, and retries without waiting.
 export async function fetchAllDocs(
   baseUrl: string,
   authHeader: string,
   batchSize: number = BATCH_SIZE,
+  sleep: Sleep = realSleep,
 ): Promise<{ docs: CouchDoc[]; conflictedIds: string[] }> {
   const docs: CouchDoc[] = [];
   const conflictedIds: string[] = [];
@@ -46,20 +99,7 @@ export async function fetchAllDocs(
       url += `&startkey=${encodeURIComponent(JSON.stringify(startkey))}&skip=1`;
     }
 
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method: "GET",
-        headers: { "Authorization": authHeader },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
-        throw new Error(`request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
-      }
-      throw err;
-    }
-
+    const res = await fetchPage(url, authHeader, sleep);
     if (!res.ok) {
       const text = await res.text();
       throw new Error(`[${res.status}] ${text || res.statusText}`);
